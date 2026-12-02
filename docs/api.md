@@ -98,7 +98,7 @@ not healthy 20 minutes after booting, the bootloader returns to the previous ima
 
 The climate panel cannot report its own state, so the device remembers what it **last commanded** (stored in
 flash, so it survives a reboot) and reports it under `climate` in `state`. Temperature and fan use absolute
-commands: the device presses down to the lowest value first, then up to the target ("homing"), so they are
+commands: the device presses temperature up to the highest value first, then down to the target (fan homes down to the lowest, then up) ("homing"), so they are
 correct regardless of what the panel showed before. Seat heaters and defrost are counted from the tracked state,
 so they can drift if someone uses the physical buttons; `POST /api/v1/assume` corrects the tracked values without
 pressing anything. When the engine stops, the tracked heater and defrost state is reset to off (setting

@@ -95,7 +95,7 @@ async def test_defrost_idempotent(client, device):
 
 async def test_temperature_homing(client, device):
     await run_job(client, await client.temperature(72))
-    assert device.log_press.count("temp_down") == 26 and device.log_press.count("temp_up") == 12
+    assert device.log_press.count("temp_up") == 26 and device.log_press.count("temp_down") == 12
     assert (await client.state())["climate"]["temperature_f"] == 72
     with pytest.raises(Cx5DeviceError):
         await client.temperature(90)

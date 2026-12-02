@@ -57,7 +57,7 @@ struct Settings {
   uint32_t gapMs = 150;       // pause between presses
   int tempMinF = 60;          // dial value when clamped at LO (unmeasured default)
   int tempMaxF = 84;          // dial value when clamped at HI (unmeasured default)
-  int clampExtra = 2;         // extra down presses beyond the range, to be sure of LO
+  int clampExtra = 2;         // extra up presses beyond the range, to be sure of HI
   uint32_t rsPulseMs = 300;   // remote-start trigger pulse width (module spec unknown, tune it)
   uint32_t rsGapMs = 300;     // gap between pulses when sending more than one
   int rsPulses = 2;           // 2 = the module's "double pulse" setting (1-3)

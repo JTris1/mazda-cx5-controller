@@ -186,7 +186,7 @@ Type `help` for the full list. The main commands:
 
 | Command | What it does |
 |---|---|
-| `temp <F>` | Set an absolute temperature in degrees F (presses down to the lowest value, then up) |
+| `temp <F>` | Set an absolute temperature in degrees F (presses up to the highest value, then down) |
 | `up [n]` / `down [n]` | Step the temperature up or down n times |
 | `heater <driver\|passenger> <high\|medium\|low\|off>` | Seat heater level |
 | `defrost <front\|rear> <on\|off>` | Defrost |

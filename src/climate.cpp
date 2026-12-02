@@ -11,11 +11,12 @@ void climateTempStep(bool up, int n) {
 }
 
 void climateSetTemperature(int targetF) {
-  int downs = (cfg.tempMaxF - cfg.tempMinF) + cfg.clampExtra;
-  int ups = targetF - cfg.tempMinF;
-  Logf(INFO, "Temp %d F: %d down, then %d up", targetF, downs, ups);
-  pressButton(TEMP_DOWN_PIN, downs);
+  // Home to HI first (mostly used in winter, where the target is usually the maximum), then step down.
+  int ups = (cfg.tempMaxF - cfg.tempMinF) + cfg.clampExtra;
+  int downs = cfg.tempMaxF - targetF;
+  Logf(INFO, "Temp %d F: %d up, then %d down", targetF, ups, downs);
   pressButton(TEMP_UP_PIN, ups);
+  pressButton(TEMP_DOWN_PIN, downs);
   vstateSetTemp(targetF);
   Logf(INFO, "Temp set to %d", targetF);
 }

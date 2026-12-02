@@ -588,9 +588,9 @@ class MockDevice:
             ok, result = True, "done"
             kind = job["kind"]
             if kind == "temperature":
-                downs = (self.settings["temp_max_f"] - self.settings["temp_min_f"]) + self.settings["clamp_extra"]
-                await self._press("temp_down", downs)
-                await self._press("temp_up", a["value"] - self.settings["temp_min_f"])
+                ups = (self.settings["temp_max_f"] - self.settings["temp_min_f"]) + self.settings["clamp_extra"]
+                await self._press("temp_up", ups)
+                await self._press("temp_down", self.settings["temp_max_f"] - a["value"])
                 self.temperature = a["value"]
                 result = f"temperature set to {a['value']} F"
             elif kind == "fan_level":
