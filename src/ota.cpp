@@ -1,9 +1,12 @@
+#include <Preferences.h>
 #include <esp_ota_ops.h>
 #include <esp_random.h>
 #include <mbedtls/sha256.h>
 #include <mbedtls/version.h>
 #include "ota.h"
 #include "actions.h"
+#include "build_info.gen.h"
+#include "config.h"
 #include "api.h"
 #include "engine.h"
 #include "log.h"
@@ -178,6 +181,78 @@ void otaInfo(OtaInfo& out) {
   out.confirmInSeconds = 0;
 }
 
+// --- the other slot -------------------------------------------------------------------------
+// Each image notes its own version and build time in NVS under its slot name, so the one that
+// replaces it can say what is in that slot. The id ties the note to the exact image.
+static constexpr char LABELS_NS[] = "fwlabel";
+
+static bool imageId(const esp_partition_t* part, char out[9]) {
+  esp_app_desc_t desc;
+  if (!part || esp_ota_get_partition_description(part, &desc) != ESP_OK) return false;
+  for (int i = 0; i < 4; i++) snprintf(out + 2 * i, 3, "%02x", desc.app_elf_sha256[i]);
+  return true;
+}
+
+static void noteRunningImage() {
+  const esp_partition_t* run = esp_ota_get_running_partition();
+  char id[9];
+  if (!imageId(run, id)) return;
+  String note = String(id) + "|" + FIRMWARE_VERSION + ", built " + BUILD_TIME;
+  Preferences prefs;
+  if (!prefs.begin(LABELS_NS, false)) return;
+  if (!prefs.isKey(run->label) || prefs.getString(run->label) != note) prefs.putString(run->label, note);
+  prefs.end();
+}
+
+void otaOther(OtaOther& out) {
+  out = {};
+  const esp_partition_t* other = esp_ota_get_next_update_partition(nullptr);
+  if (!other) return;
+  strlcpy(out.slot, other->label, sizeof(out.slot));
+  if (state == OtaState::Receiving || state == OtaState::Ready || !imageId(other, out.id)) return;
+  out.available = true;
+  esp_ota_img_states_t imgState;
+  out.failed = esp_ota_get_state_partition(other, &imgState) == ESP_OK &&
+               (imgState == ESP_OTA_IMG_INVALID || imgState == ESP_OTA_IMG_ABORTED);
+  strlcpy(out.description, "unknown version", sizeof(out.description));
+  Preferences prefs;
+  if (!prefs.begin(LABELS_NS, true)) return;
+  if (prefs.isKey(other->label)) {
+    String note = prefs.getString(other->label);
+    if (note.startsWith(String(out.id) + "|")) strlcpy(out.description, note.c_str() + 9, sizeof(out.description));
+  }
+  prefs.end();
+}
+
+bool otaBootOther(const char** error) {
+  if (state == OtaState::Receiving) { *error = "an upload is in progress"; return false; }
+  if (state == OtaState::Ready) { *error = "an update is waiting for a restart"; return false; }
+  uint32_t running = 0;
+  int queued = 0;
+  actionsBusyInfo(running, queued);
+  if (running || queued) { *error = "the car is busy with a command"; return false; }
+  if (engineRunning) { *error = "the engine is running"; return false; }
+  OtaInfo info;
+  otaInfo(info);
+  // Switching while on probation would leave nothing good to fall back to. A restart goes back anyway.
+  if (info.pendingVerify) { *error = "still on probation: restart to go back"; return false; }
+  OtaOther other;
+  otaOther(other);
+  const esp_partition_t* part = esp_ota_get_next_update_partition(nullptr);
+  if (!other.available) { *error = "the other slot has no firmware"; return false; }
+  esp_err_t err = esp_ota_set_boot_partition(part);   // also verifies the whole image
+  if (err != ESP_OK) {
+    Logf(ERROR, "OTA: cannot boot slot %s: %s", part->label, esp_err_to_name(err));
+    *error = "the image in the other slot is not usable";
+    return false;
+  }
+  reset();                                             // drops an armed upload
+  strlcpy(declaredVersion, other.description, sizeof(declaredVersion));
+  state = OtaState::Ready;
+  Logf(WARN, "OTA: switching to slot %s (%s, id %s)", other.slot, other.description, other.id);
+  return true;
+}
+
 // Confirms the running image once everything has been healthy long enough.
 static uint32_t healthySince = 0;
 static bool wasHealthy = false;
@@ -195,6 +270,7 @@ void otaPoll() {
 
   static bool checked = false, pending = false;
   if (!checked) {                       // only the first boot of a new image is pending
+    noteRunningImage();
     OtaInfo info;
     otaInfo(info);
     pending = info.pendingVerify;

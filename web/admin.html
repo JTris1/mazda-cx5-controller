@@ -137,6 +137,10 @@ dialog::backdrop{background:#0008}
       <button id="fw-upload" class="primary" disabled>Upload to spare slot</button>
       <button id="fw-reboot" class="hidden">Restart into the new firmware</button>
     </div>
+    <p id="fw-other" class="muted"></p>
+    <div class="row">
+      <button id="fw-rollback" class="danger hidden">Switch to the other firmware</button>
+    </div>
   </section>
 
   <section aria-labelledby="h-reboot">
@@ -476,6 +480,7 @@ $("#fw-upload").addEventListener("click", guard(async () => {
     status.textContent = "Uploaded and verified. Restart to run it.";
     $("#fw-reboot").classList.remove("hidden");
     toast("Firmware verified and ready");
+    await loadFirmware();
   } catch (e) {
     status.textContent = "Failed: " + explain(e);
     toast(e instanceof ApiError && e.data && e.data.reason ? e.data.reason : explain(e), true);
@@ -488,17 +493,42 @@ $("#fw-reboot").addEventListener("click", guard(async () => {
   await api("POST", "/api/v1/admin/reboot", {});
   $("#fw-reboot").classList.add("hidden");
   $("#fw-status").textContent = "Restarting… waiting for the controller to come back.";
+  await waitForRestart();
+}));
+
+async function waitForRestart() {
   await new Promise((r) => setTimeout(r, 4000));
   for (let i = 0; i < 90; i++) {
     try { await plain("GET", "/api/v1/setup"); break; } catch { await new Promise((r) => setTimeout(r, 2000)); }
   }
   await refresh();
   $("#fw-status").textContent = "Back online.";
+}
+
+let otherFw = null;
+
+$("#fw-rollback").addEventListener("click", guard(async () => {
+  if (!otherFw) return;
+  const warn = otherFw.failed ? " This image was rolled back before because it did not run properly." : "";
+  if (!(await confirmDialog("Restart into the firmware in slot " + otherFw.slot + " (" + otherFw.description + ", id " + otherFw.id + ")?" + warn + " It runs on probation and returns to the current one if it does not stay healthy.", "Switch"))) return;
+  try {
+    await api("POST", "/api/v1/admin/firmware/rollback", {});
+  } catch (e) {
+    toast(e instanceof ApiError && e.data && e.data.reason ? e.data.reason : explain(e), true);
+    return;
+  }
+  $("#fw-rollback").classList.add("hidden");
+  $("#fw-progress").classList.remove("hidden");
+  $("#fw-status").textContent = "Restarting… waiting for the controller to come back.";
+  await waitForRestart();
 }));
 
 async function loadFirmware() {
   const f = await api("GET", "/api/v1/admin/firmware");
   $("#fw-probation").classList.toggle("hidden", !f.pending_verify);
+  otherFw = f.other && f.other.available ? f.other : null;
+  $("#fw-other").textContent = otherFw ? "Other slot (" + otherFw.slot + "): " + otherFw.description + ", id " + otherFw.id + (otherFw.failed ? " (failed before)" : "") : "The other slot has no firmware to switch to.";
+  $("#fw-rollback").classList.toggle("hidden", !otherFw || f.pending_verify);
 }
 
 async function loadAdmin() {

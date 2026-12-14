@@ -94,6 +94,15 @@ cellular, the tunnel and the API have been healthy together for 3 minutes. If it
 not healthy 20 minutes after booting, the bootloader returns to the previous image. `pending_verify` in
 `GET /api/v1/admin/firmware` shows a probation in progress.
 
+`POST /api/v1/admin/firmware/rollback` (signed, admin) switches back by hand: it boots the image in the other slot
+and restarts (`202 {"rebooting": true}`). That image starts on probation like an upload. It is refused
+(`409 refused` with a `reason`) during an upload, while an uploaded update waits for its restart, while a command or
+the engine is running, while the running image is on probation, and when the other slot has no usable image. There
+are only two slots, so this goes one step back, and the next upload overwrites it. `other` in
+`GET /api/v1/admin/firmware` describes that slot: `available`, `slot`, and when available `id` (start of the image's
+ELF SHA-256), `description` (version and build time; "unknown version" for builds older than this feature) and
+`failed` (it was rolled back before).
+
 ### Tracked state and `assume`
 
 The climate panel cannot report its own state, so the device remembers what it **last commanded** (stored in

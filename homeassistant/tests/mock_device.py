@@ -69,6 +69,7 @@ class MockDevice:
         self.firmware_version = "0.2.0"
         self.slot = "app0"
         self.pending_verify = False
+        self.other_fw: str | None = None       # version in the spare slot
         self.ota: dict[str, Any] = {"state": "idle", "token": None, "size": 0, "sha": "", "version": "", "received": 0, "armed": 0.0}
         self.ota_events: list[str] = []
         self.log_current = "10-31 08:00:01Z I Booting...\n10-31 08:00:09Z I Cellular: connected, IP 10.0.0.2\n"
@@ -440,7 +441,35 @@ class MockDevice:
     def _ota_status(self) -> dict[str, Any]:
         o = self.ota
         return {"state": o["state"], "received": o["received"], "size": o["size"], "version": o["version"],
-                "pending_verify": self.pending_verify, "running_slot": self.slot, "slot_size": 6553600}
+                "pending_verify": self.pending_verify, "running_slot": self.slot, "slot_size": 6553600, "other": self._other()}
+
+    def _other(self) -> dict[str, Any]:
+        slot = "app1" if self.slot == "app0" else "app0"
+        if self.other_fw is None or self.ota["state"] in ("receiving", "ready_to_reboot"):
+            return {"available": False, "slot": slot}
+        return {"available": True, "slot": slot, "id": "0badc0de", "description": self.other_fw, "failed": False}
+
+    def _rollback(self) -> tuple[int, dict]:
+        refused = lambda why: (409, {"error": "refused", "reason": why})  # noqa: E731
+        if self.ota["state"] == "receiving":
+            return refused("an upload is in progress")
+        if self.ota["state"] == "ready_to_reboot":
+            return refused("an update is waiting for a restart")
+        if self.running_job is not None or not self._queue.empty():
+            return refused("the car is busy with a command")
+        if self.engine_running:
+            return refused("the engine is running")
+        if self.pending_verify:
+            return refused("still on probation: restart to go back")
+        if self.other_fw is None:
+            return refused("the other slot has no firmware")
+        self.firmware_version, self.other_fw = self.other_fw, self.firmware_version
+        self.slot = "app1" if self.slot == "app0" else "app0"
+        self.ota = {**self.ota, "state": "idle", "token": None, "version": ""}
+        self.pending_verify = True
+        self.rebooted += 1
+        self.uptime_start = self.now()
+        return 202, {"rebooting": True}
 
     def confirm_ota(self) -> None:
         self.pending_verify = False
@@ -475,6 +504,7 @@ class MockDevice:
             o["state"] = "idle"
             return 403, {"error": "forbidden"}
         o["state"] = "receiving"
+        self.other_fw = None                                   # the spare slot is being overwritten
         def fail(reason: str) -> tuple[int, dict]:
             o["state"], o["received"] = "idle", 0
             self.ota_events.append("failed: " + reason)
@@ -535,11 +565,14 @@ class MockDevice:
                 return 409, {"error": "update_in_progress"}
             self.rebooted += 1
             if self.ota["state"] == "ready_to_reboot":
+                self.other_fw = self.firmware_version
                 self.firmware_version, self.slot = self.ota["version"], ("app1" if self.slot == "app0" else "app0")
                 self.pending_verify = True
                 self.ota = {**self.ota, "state": "idle", "token": None, "version": ""}
                 self.uptime_start = self.now()
             return 202, {"rebooting": True}
+        if path == "/api/v1/admin/firmware/rollback" and method == "POST":
+            return self._rollback()
         if path == "/api/v1/admin/firmware" and method == "GET":
             return 200, self._ota_status()
         if path == "/api/v1/admin/firmware" and method == "POST":

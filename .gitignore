@@ -13,6 +13,7 @@ lib/esp32_https_server/docs/
 lib/esp32_https_server/examples/
 lib/esp32_https_server/extras/
 src/admin_page.gen.h
+src/build_info.gen.h
 __pycache__/
 .pytest_cache/
 .venv/

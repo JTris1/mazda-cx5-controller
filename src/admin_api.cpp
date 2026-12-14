@@ -13,6 +13,7 @@
 #include "net_cell.h"
 #include "net_wg.h"
 #include "ota.h"
+#include "build_info.gen.h"
 #include "remote_start.h"
 #include "settings.h"
 
@@ -84,7 +85,7 @@ static esp_err_t handleInfo(httpd_req_t* req) {
   JsonDocument doc;
   doc["firmware"] = FIRMWARE_VERSION;
   doc["cert_fingerprint"] = apiCertFingerprint();
-  doc["build"] = __DATE__ " " __TIME__;
+  doc["build"] = BUILD_TIME;
   doc["uptime_s"] = millis() / 1000;
   doc["reset_reason"] = resetReasonText();
   doc["free_heap"] = ESP.getFreeHeap();
@@ -226,6 +227,16 @@ static void fillOtaStatus(JsonObject o) {
   o["running_slot"] = esp_ota_get_running_partition()->label;
   const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
   o["slot_size"] = next ? next->size : 0;
+  OtaOther other;
+  otaOther(other);
+  JsonObject alt = o["other"].to<JsonObject>();
+  alt["available"] = other.available;
+  alt["slot"] = other.slot;
+  if (other.available) {
+    alt["id"] = other.id;
+    alt["description"] = other.description;
+    alt["failed"] = other.failed;
+  }
 }
 
 // GET /api/v1/admin/firmware
@@ -262,6 +273,26 @@ static esp_err_t handleFirmwareStart(httpd_req_t* req) {
   out["upload_token"] = token;
   out["expires_in"] = OTA_TOKEN_MS / 1000;
   return reply(req, 200, out);
+}
+
+// POST /api/v1/admin/firmware/rollback  {}   boots the image in the other slot (replies, then restarts)
+static esp_err_t handleFirmwareRollback(httpd_req_t* req) {
+  if (!arrivedOnTunnel(req)) return ESP_FAIL;
+  Call call;
+  if (!authenticate(req, Role::Admin, call)) return ESP_OK;
+  const char* why = "";
+  if (!otaBootOther(&why)) {
+    JsonDocument out;
+    out["error"] = "refused";
+    out["reason"] = why;
+    return reply(req, 409, out);
+  }
+  Logf(WARN, "API: firmware rollback requested by '%s'", call.who.keyId);
+  rebootAt = millis() + 1000;
+  if (rebootAt == 0) rebootAt = 1;
+  JsonDocument out;
+  out["rebooting"] = true;
+  return reply(req, 202, out);
 }
 
 // PUT /api/v1/admin/firmware/<token>   body = the raw image, streamed to flash
@@ -326,6 +357,7 @@ void adminRegister() {
   apiAddHandler("/api/v1/admin/firmware", HTTP_GET, handleFirmwareStatus);
   apiAddHandler("/api/v1/admin/firmware", HTTP_POST, handleFirmwareStart);
   apiAddHandler("/api/v1/admin/firmware/*", HTTP_PUT, handleFirmwareUpload);
+  apiAddHandler("/api/v1/admin/firmware/rollback", HTTP_POST, handleFirmwareRollback);
 }
 
 void adminPoll() {

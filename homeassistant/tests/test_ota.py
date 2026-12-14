@@ -124,3 +124,22 @@ async def test_unsigned_start_is_rejected(device):
     with pytest.raises(Cx5AuthError):
         await c.call("POST", "/api/v1/admin/firmware", {"size": 150000, "sha256": "0" * 64, "version": "x"})
     await c.close()
+
+
+async def test_rollback_to_the_previous_firmware(admin, device):
+    with pytest.raises(Cx5DeviceError):                      # nothing in the other slot yet
+        await admin.call("POST", "/api/v1/admin/firmware/rollback", {})
+    old = (await admin.state())["firmware"]
+    data = image()
+    assert (await put(device, await start(admin, data), data))[0] == 200
+    with pytest.raises(Cx5DeviceError):                      # an update is waiting for a restart
+        await admin.call("POST", "/api/v1/admin/firmware/rollback", {})
+    await admin.call("POST", "/api/v1/admin/reboot", {})
+    with pytest.raises(Cx5DeviceError):                      # still on probation
+        await admin.call("POST", "/api/v1/admin/firmware/rollback", {})
+    device.confirm_ota()
+    assert (await admin.call("GET", "/api/v1/admin/firmware"))["other"]["description"] == old
+    await admin.call("POST", "/api/v1/admin/firmware/rollback", {})
+    st = await admin.call("GET", "/api/v1/admin/firmware")
+    assert st["running_slot"] == "app0" and st["pending_verify"] is True
+    assert (await admin.state())["firmware"] == old
