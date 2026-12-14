@@ -114,13 +114,24 @@ static void runJob(const Job& job) {
       strcpy(message, ok ? "confirmed" : "not confirmed");
       break;
   }
+  if (outputsTakeFault()) {
+    ok = false;
+    strcpy(message, "expander I2C error");
+  }
   setState(job.id, JobState::Done, ok, message);
 }
 
 static void workerTask(void*) {
   Job job;
   for (;;) {
-    if (xQueueReceive(queue, &job, portMAX_DELAY) != pdTRUE) continue;
+    if (xQueueReceive(queue, &job, pdMS_TO_TICKS(500)) != pdTRUE) {
+      // Idle: make sure nothing is left pressed. Skipped while a manual tool holds the outputs.
+      if (xSemaphoreTake(outputsMutex, 0) == pdTRUE) {
+        outputsCheck();
+        xSemaphoreGive(outputsMutex);
+      }
+      continue;
+    }
     xSemaphoreTake(outputsMutex, portMAX_DELAY);
     runningJobId = job.id;
     setState(job.id, JobState::Running);

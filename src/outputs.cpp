@@ -7,6 +7,68 @@
 Adafruit_MCP23X17 mcp;
 bool expanderOk = false;
 
+// The outputs are written directly, never through mcp.digitalWrite(). The library does a
+// read-modify-write and does not check the read: a failed read comes back as all ones, so it would
+// drive every other pin of that port HIGH (every button held) and keep them there.
+// Here the whole 16-bit value is always written from scratch (bit n = expander pin n) and read back.
+static constexpr uint8_t REG_IODIRA = 0x00;
+static constexpr uint8_t REG_GPPUA = 0x0C;
+static constexpr uint8_t REG_OLATA = 0x14;
+static constexpr int I2C_TRIES = 3;
+
+static uint16_t directions = 0xFFFF;  // IODIR: 0 = output
+static bool fault = false;            // a press could not be written since outputsTakeFault()
+
+// Both ports of a register pair in one transfer (the address auto-increments).
+static bool writePair(uint8_t reg, uint16_t value) {
+  Wire.beginTransmission(MCP_ADDR);
+  Wire.write(reg);
+  Wire.write(value & 0xFF);
+  Wire.write(value >> 8);
+  return Wire.endTransmission() == 0;
+}
+
+static bool readPair(uint8_t reg, uint16_t& value) {
+  Wire.beginTransmission(MCP_ADDR);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((uint8_t)MCP_ADDR, (uint8_t)2) != 2) return false;
+  uint8_t low = Wire.read();
+  uint8_t high = Wire.read();
+  value = low | (high << 8);
+  return true;
+}
+
+// A transfer cut off half way can leave the expander holding SDA low. Clocking SCL frees it.
+static void recoverBus() {
+  Wire.end();
+  pinMode(PIN_I2C_SCL, OUTPUT_OPEN_DRAIN);
+  for (int i = 0; i < 9; i++) {
+    digitalWrite(PIN_I2C_SCL, LOW);
+    delayMicroseconds(5);
+    digitalWrite(PIN_I2C_SCL, HIGH);
+    delayMicroseconds(5);
+  }
+  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
+}
+
+// Latches first, so a pin never becomes an output while its latch is still HIGH.
+static bool writeState(uint16_t latches) {
+  for (int i = 0; i < I2C_TRIES; i++) {
+    uint16_t olat, iodir;
+    if (writePair(REG_OLATA, latches) && writePair(REG_GPPUA, 0) && writePair(REG_IODIRA, directions) &&
+        readPair(REG_OLATA, olat) && readPair(REG_IODIRA, iodir) && olat == latches && iodir == directions) {
+      return true;
+    }
+    recoverBus();
+  }
+  return false;
+}
+
+bool outputsSet(uint8_t pin, bool high) {
+  return writeState(high ? (1u << pin) : 0);
+}
+
 void outputsBegin() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   expanderOk = mcp.begin_I2C(MCP_ADDR, &Wire);
@@ -27,22 +89,57 @@ void outputsBegin() {
     FAN_UP_PIN,
     FAN_DOWN_PIN
   }) {
-    mcp.pinMode(pin, OUTPUT);
-    mcp.digitalWrite(pin, LOW);
+    directions &= ~(1u << pin);
   }
   if (CLIMATE_POWER_ENABLED) {
-    mcp.pinMode(CLIMATE_POWER_PIN, OUTPUT);
-    mcp.digitalWrite(CLIMATE_POWER_PIN, LOW);
+    directions &= ~(1u << CLIMATE_POWER_PIN);
   } else {
     Log(INFO, "Climate power button is disabled (CLIMATE_POWER_ENABLED); its pin is left undriven.");
   }
+  if (!writeState(0)) Log(ERROR, "Could not set up the expander outputs.");
   Log(INFO, "MCP23017 intialized.");
 }
 
+void outputsCheck() {
+  static bool unreachable = false;  // log a lost expander once, not twice a second
+  if (!expanderOk) return;
+
+  uint16_t olat, iodir;
+  bool readOk = readPair(REG_OLATA, olat) && readPair(REG_IODIRA, iodir);
+  if (readOk && olat == 0 && iodir == directions) {
+    if (unreachable) Log(WARN, "Expander is answering again.");
+    unreachable = false;
+    return;
+  }
+  if (readOk) {
+    Logf(WARN, "Expander state wrong while idle: latches 0x%04X (want 0), directions 0x%04X (want 0x%04X)",
+         olat, iodir, directions);
+  } else {
+    recoverBus();
+  }
+  if (writeState(0)) {
+    Log(WARN, "Expander outputs rewritten, all LOW.");
+    unreachable = false;
+  } else if (!unreachable) {
+    Log(ERROR, "The expander does not answer: a button may be stuck pressed.");
+    unreachable = true;
+  }
+}
+
+bool outputsTakeFault() {
+  bool f = fault;
+  fault = false;
+  return f;
+}
+
 void pressButton(uint8_t pin) {
-  mcp.digitalWrite(pin, HIGH);
-  delay(cfg.holdMs);
-  mcp.digitalWrite(pin, LOW);
+  bool pressed = outputsSet(pin, true);
+  if (pressed) delay(cfg.holdMs);
+  bool released = writeState(0);
+  if (!pressed || !released) {
+    fault = true;
+    Logf(ERROR, "Expander I2C error on pin %d (%s failed)", pin, released ? "press" : "release");
+  }
   delay(cfg.gapMs);
 }
 

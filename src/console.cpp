@@ -454,12 +454,12 @@ static void cmdBench(int argc, char** argv) {
     Log(WARN, "Busy: an action is still running, try again");
     return;
   }
-  mcp.digitalWrite(out->pin, HIGH);
+  outputsSet(out->pin, true);
   uint32_t end = millis() + (uint32_t)seconds * 1000;
   while (millis() < end && !Serial.available()) {
     delay(10);
   }
-  mcp.digitalWrite(out->pin, LOW);
+  outputsSet(out->pin, false);
   actionsUnlock();
   while (Serial.available()) Serial.read();  // discard the key that stopped it
   Log(INFO, "Bench: output OFF");
