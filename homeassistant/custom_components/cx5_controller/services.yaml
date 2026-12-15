@@ -25,12 +25,12 @@ resync:
       name: Driver seat heater
       required: false
       selector:
-        select: {options: [off, low, medium, high]}
+        select: {options: ["off", "low", "medium", "high"]}
     passenger_heater:
       name: Passenger seat heater
       required: false
       selector:
-        select: {options: [off, low, medium, high]}
+        select: {options: ["off", "low", "medium", "high"]}
     front_defrost:
       name: Front defrost
       required: false

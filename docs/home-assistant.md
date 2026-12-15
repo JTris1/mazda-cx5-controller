@@ -69,8 +69,18 @@ change re-homes them). When the engine stops the controller also resets heaters 
 
 ## Polling and data use
 
-Every 60 s while idle (**estimate, not measured: roughly 150-250 MB a month**, because every poll opens a new TLS connection, and the handshake with the certificate is most of the traffic; check `wg show` transfer counters on the router), every 15 s while the engine runs, and about every 3 s only while a
-command is being followed. The controller allows 30 challenges per minute per address, which this stays under.
+Every 5 minutes while the engine is off (an option: **Settings > Devices & services > CX-5 climate remote >
+Configure**, 1-60 minutes), every 15 s while the engine runs, and about every 3 s only while a command is being
+followed. The controller allows 30 challenges per minute per address, which this stays under.
+
+The data link is metered, so the integration keeps one TLS connection open between polls instead of opening a new
+one each time; a new handshake (with the certificate) costs several times as much as a whole poll. It reconnects
+only when the connection has died (device or tunnel restart), after at most 8 s of silence on the old one. The
+controller never closes idle connections itself; when both of its connection slots are busy it drops the least
+recently used one, and Home Assistant then reconnects on its next call.
+
+Data use has not been measured yet. Check the `wg show` transfer counters for the controller's peer on the router
+over 24 hours.
 
 ## Tests
 

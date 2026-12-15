@@ -53,12 +53,12 @@ def make_certificate() -> tuple[bytes, bytes, str]:
 
 
 class MockDevice:
-    def __init__(self, *, tls: bool = True, press_seconds: float = 0.002, start_seconds: float = 0.05, idle_timeout: float = 5.0,
+    def __init__(self, *, tls: bool = True, press_seconds: float = 0.002, start_seconds: float = 0.05, idle_timeout: float | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.tls = tls                      # False only for browser tests: http://localhost is a secure context
         self.press_seconds = press_seconds
         self.start_seconds = start_seconds
-        self.idle_timeout = idle_timeout
+        self.idle_timeout = idle_timeout     # None like the firmware: idle connections stay open
         self.now = clock
         # configuration (settings)
         self.settings: dict[str, Any] = {
@@ -143,6 +143,8 @@ class MockDevice:
             await asyncio.gather(self._worker, return_exceptions=True)
         if self._server:
             self._server.close()
+            if hasattr(self._server, "close_clients"):   # idle connections stay open; wait_closed waits for them
+                self._server.close_clients()
             await self._server.wait_closed()
         self._tmp.cleanup()
 

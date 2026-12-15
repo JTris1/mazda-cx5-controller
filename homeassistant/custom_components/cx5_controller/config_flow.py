@@ -4,14 +4,20 @@ from __future__ import annotations
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.core import callback
+from homeassistant.helpers.selector import (
+    NumberSelector, NumberSelectorConfig, NumberSelectorMode, TextSelector, TextSelectorConfig,
+)
 
 from .api import (
     generate_private_key_pem, public_key_b64,
     Cx5AuthError, Cx5Client, Cx5ConnectionError, Cx5ForbiddenError, Cx5PinError, load_private_key, normalize_fingerprint,
 )
-from .const import CONF_FINGERPRINT, CONF_KEY_ID, CONF_PRIVATE_KEY, DEFAULT_PORT, DOMAIN
+from .const import (
+    CONF_FINGERPRINT, CONF_IDLE_POLL_MINUTES, CONF_KEY_ID, CONF_PRIVATE_KEY, DEFAULT_IDLE_POLL_MINUTES, DEFAULT_PORT,
+    DOMAIN, MAX_IDLE_POLL_MINUTES, MIN_IDLE_POLL_MINUTES,
+)
 
 
 async def _validate(user_input: dict[str, Any]) -> tuple[dict[str, str], dict[str, Any] | None]:
@@ -55,6 +61,11 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
 class Cx5ConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
     _data: dict[str, Any]
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return Cx5OptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -109,3 +120,18 @@ class Cx5ConfigFlow(ConfigFlow, domain=DOMAIN):
             vol.Required(CONF_PRIVATE_KEY): TextSelector(TextSelectorConfig(multiline=True)),
         })
         return self.async_show_form(step_id="reauth_confirm", data_schema=schema, errors=errors)
+
+
+class Cx5OptionsFlow(OptionsFlow):
+    """How often to poll while the engine is off. Each poll costs cellular data."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data={CONF_IDLE_POLL_MINUTES: int(user_input[CONF_IDLE_POLL_MINUTES])})
+        current = self.config_entry.options.get(CONF_IDLE_POLL_MINUTES, DEFAULT_IDLE_POLL_MINUTES)
+        schema = vol.Schema({
+            vol.Required(CONF_IDLE_POLL_MINUTES, default=current): NumberSelector(NumberSelectorConfig(
+                min=MIN_IDLE_POLL_MINUTES, max=MAX_IDLE_POLL_MINUTES, step=1, mode=NumberSelectorMode.BOX,
+                unit_of_measurement="min")),
+        })
+        return self.async_show_form(step_id="init", data_schema=schema)

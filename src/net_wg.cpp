@@ -5,6 +5,7 @@
 #include "log.h"
 #include "net_time.h"
 #include "net_cell.h"
+#include "config.h"
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -72,7 +73,7 @@ void wgPoll() {
     }
     wireguardif_set_underlying_netif(underlying);
     // begin() resolves the endpoint (up to 5 tries, 2 s apart) before returning.
-    if (wg.begin(localIp, WG_PRIVATE_KEY, WG_ENDPOINT, WG_SERVER_PUBLIC_KEY, WG_PORT)) {
+    if (wg.begin(localIp, WG_PRIVATE_KEY, WG_ENDPOINT, WG_SERVER_PUBLIC_KEY, WG_PORT, WG_KEEPALIVE_S)) {
       started = true;
       startedAt = millis();
       Logf(INFO, "WireGuard: started, tunnel address %s", WG_LOCAL_IP);

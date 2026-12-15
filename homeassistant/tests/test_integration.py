@@ -150,10 +150,30 @@ async def test_offline_makes_entities_unavailable_and_rejects_commands(hass, int
 
 async def test_polling_speeds_up_with_engine(hass, integration, device):
     from datetime import timedelta
-    assert integration.runtime_data.update_interval == timedelta(seconds=60)
+    assert integration.runtime_data.update_interval == timedelta(minutes=5)
     device.set_engine(True)
     await refresh(hass, integration)
     assert integration.runtime_data.update_interval == timedelta(seconds=15)
+    device.set_engine(False)
+    await refresh(hass, integration)
+    assert integration.runtime_data.update_interval == timedelta(minutes=5)
+
+
+async def test_options_set_idle_poll_interval(hass, integration, device):
+    from datetime import timedelta
+    r = await hass.config_entries.options.async_init(integration.entry_id)
+    assert r["type"] == "form" and r["step_id"] == "init"
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"idle_poll_minutes": 20})
+    assert r["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert integration.options == {"idle_poll_minutes": 20}
+    assert integration.runtime_data.update_interval == timedelta(minutes=20)   # reloaded with the new value
+
+
+async def test_polls_reuse_one_connection(hass, integration, device):
+    for _ in range(3):
+        await refresh(hass, integration)
+    assert device.connections == 1
 
 
 async def test_resync_service(hass, integration, device):
@@ -217,3 +237,14 @@ async def test_unknown_temperature_still_shows_a_target_so_the_card_is_usable(ha
     assert st.attributes["temperature"] == 72 and st.attributes["temperature_known"] is False
     assert st.attributes["min_temp"] == 60 and st.attributes["max_temp"] == 84
 
+
+
+def test_services_yaml_select_options_are_strings():
+    """YAML 1.1 reads a bare `off` as the boolean False, and Home Assistant then rejects the whole file."""
+    from pathlib import Path
+    import yaml
+    services = yaml.safe_load((Path(__file__).parents[1] / "custom_components/cx5_controller/services.yaml").read_text())
+    for name, service in services.items():
+        for field, spec in (service.get("fields") or {}).items():
+            for opt in ((spec.get("selector") or {}).get("select") or {}).get("options", []):
+                assert isinstance(opt, str), f"{name}.{field}: option {opt!r} is not a string"

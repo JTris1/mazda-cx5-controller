@@ -6,11 +6,16 @@ DOMAIN = "cx5_controller"
 CONF_FINGERPRINT = "fingerprint"
 CONF_KEY_ID = "key_id"
 CONF_PRIVATE_KEY = "private_key"
+CONF_IDLE_POLL_MINUTES = "idle_poll_minutes"
 
 DEFAULT_PORT = 443
 
-# Polling. The device is on cellular data, so idle polling is slow; it speeds up while the engine runs.
-POLL_IDLE = timedelta(seconds=60)
+# Polling. The device is on metered cellular data, so idle polling is slow (an option, in minutes); it
+# speeds up while the engine runs. Commands sent from Home Assistant are followed by job polling, so a slow
+# idle poll only delays noticing changes made elsewhere (a key-fob start, a reboot).
+DEFAULT_IDLE_POLL_MINUTES = 5
+MIN_IDLE_POLL_MINUTES = 1
+MAX_IDLE_POLL_MINUTES = 60
 POLL_ENGINE = timedelta(seconds=15)
 
 # The device allows 30 challenges per minute per address and every call (state, job poll) uses one.

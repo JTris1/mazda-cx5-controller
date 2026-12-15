@@ -55,24 +55,26 @@ user's car, unattended**, so reliability and remote diagnosis matter more than f
    fails, hold BOOT, tap RESET, release BOOT. The board's USB-C goes straight to the ESP32-S3's native USB, so the
    serial console is `pio device monitor` at 115200.
 4. Tests need **Python 3.14** (Home Assistant 2026): `uv python install 3.14`, create a venv, `pip install -r
-   homeassistant/requirements_test.txt`, run `python -m pytest` inside `homeassistant/` (74 pass, about 15 s).
+   homeassistant/requirements_test.txt`, run `python -m pytest` inside `homeassistant/` (77 pass, about 10 s).
    `python tests/serve_mock.py` serves the admin page against the simulator at http://127.0.0.1:8765/admin.
 5. Build check: `pio run` should end with SUCCESS (about 965 KB of a 6.5 MB slot).
 
 ## Network and deployment facts
 
-* Cellular: Telnyx IoT SIM, APN `data00.telnyx`, LTE (T-Mobile). Data costs about $0.0078/MB.
+* Cellular: Telnyx IoT SIM, APN `data00.telnyx`, LTE (T-Mobile). Data costs **$0.078/MB**; the budget is under $10/month (about 4 MB/day). Every byte matters.
 * The ESP32 dials a **WireGuard** tunnel to the user's **OpenWrt router** (the hub). ESP32 tunnel IP: `192.168.10.2`.
   Home Assistant and the user's laptop reach the API through the router. The ESP32's firewall rule forbids it from
   opening connections to other peers, so Home Assistant **polls**.
   `docs/wireguard-server.md` was written for a Docker hub (addresses 10.8.0.x) and still mentions Wi-Fi in places; the
   real hub is the router, so treat that doc as the concept, not the config.
-* The WireGuard library keepalive is 10 s. It gives up after about 90 s of failed handshakes and never retries by
-  itself (this caused a multi-day outage after a router firmware upgrade; the link watchdog now handles it).
+* The WireGuard keepalive is `WG_KEEPALIVE_S` = 25 s (`config.h`, passed through a library patch; the library
+  default was 10 s). 25 s is not yet verified against T-Mobile's NAT timeout. The library gives up after about 90 s of failed
+  handshakes and never retries by itself (this caused a multi-day outage after a router firmware upgrade; the link watchdog now handles it).
 * Device HTTPS server: `https://192.168.10.2/` on the tunnel address only (requests arriving on another interface
   are closed). TLS 1.2 is forced on clients (TLS 1.3 was slow and unreliable on the ESP32). Self-signed certificate,
-  clients pin the SHA-256 fingerprint. Two connection slots only: clients must serialize calls; the server closes
-  idle connections after about 5 s.
+  clients pin the SHA-256 fingerprint. Two connection slots only: clients must serialize calls. The server **never closes idle
+  connections** (IDF httpd waits in `select()` without a timeout; `recv_wait_timeout` only applies inside a
+  request); with both slots busy it evicts the least recently used one. Home Assistant keeps one connection open.
 
 ## Architecture (all in `src/`)
 
@@ -117,7 +119,7 @@ Roles: `control` and `admin`. Commands return `202 {job_id}` and the client poll
 
 * `api.py` is HA-independent (asyncio + `cryptography`): signs requests, checks the pinned fingerprint before sending,
   TLS 1.2, one connection reused for a few seconds (challenge and request share it).
-* `coordinator.py`: polls `state` every 60 s idle, 15 s while the engine runs; commands are per-control with a 1.5 s
+* `coordinator.py`: polls `state` every 5 min idle (option `idle_poll_minutes`, 1-60), 15 s while the engine runs; commands are per-control with a 1.5 s
   trailing debounce for temperature and fan, **pending / confirm / revert** behavior, one shared job poller (the device
   allows 30 challenges per minute per address), persistent notifications and events
   (`cx5_controller_command_failed`, `cx5_controller_remote_start`). Remote start is a **button** plus a status sensor.
@@ -128,8 +130,10 @@ Roles: `control` and `admin`. Commands return `202 {job_id}` and the client poll
   `cx5_controller.resync`.
 * Config flow: host, port, certificate fingerprint, key id, and a private key that may be **left empty** (HA then
   generates one and shows its public key to enroll as `control`). Docs: `docs/home-assistant.md`.
-* Polling over cellular: each poll opens a new TLS connection, so idle polling is an **unmeasured estimate of 150-250
-  MB/month** (about $1-2). A configurable idle interval was proposed and not built. Measure with `wg show` counters.
+* Data use: the old build (new TLS connection per poll, 60 s polls, 10 s keepalive) used about **10 MB/day**
+  (user's figure from the carrier). Now `api.py` keeps one connection open (reconnects only if a reused one fails
+  within 8 s), polls every 5 min idle, and the keepalive is 25 s. The expected result, about 1-1.5 MB/day, is an
+  **unmeasured estimate**. Measure with the router's `wg show` counters over 24 h.
 * The simulator `tests/mock_device.py` mirrors the firmware's API rules; when changing an endpoint, change firmware,
   simulator, tests and `docs/api.md` together.
 
@@ -215,7 +219,8 @@ steps) and the press timing (hold/gap 150 ms) are **unmeasured on the car**.
   deliberately bad one (rollback).
 * Measure on the car: pulse/gap timing, dial range, whether the first press only wakes the display, seat/defrost
   cycle and reset behavior.
-* Measure real data use (`wg show` counters) and decide whether to make the Home Assistant idle poll interval a setting.
+* Measure real data use (`wg show` counters) after the persistent connection / 5 min poll / 25 s keepalive changes.
+  If still too high: let `/state` skip the separate challenge round trip, or TLS session resumption.
 * Measure the car-side current draw.
 * Commit or back up the KiCad `hardware/` folder (ask the user).
 * Update `docs/wireguard-server.md` to the OpenWrt reality (and drop its Wi-Fi remarks) if the user wants.

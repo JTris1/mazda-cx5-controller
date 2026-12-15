@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from homeassistant.components import persistent_notification
@@ -29,8 +29,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import Cx5AuthError, Cx5Client, Cx5Error, Cx5ForbiddenError, Cx5RateLimitedError, Cx5RefusedError
 from .const import (
-    DEBOUNCE_NONE, DEBOUNCE_SLOW, DOMAIN, EVENT_COMMAND_FAILED, EVENT_REMOTE_START, JOB_POLL_SECONDS,
-    JOB_TIMEOUT_SECONDS, POLL_ENGINE, POLL_IDLE, RS_STARTING,
+    CONF_IDLE_POLL_MINUTES, DEBOUNCE_NONE, DEBOUNCE_SLOW, DEFAULT_IDLE_POLL_MINUTES, DOMAIN, EVENT_COMMAND_FAILED,
+    EVENT_REMOTE_START, JOB_POLL_SECONDS, JOB_TIMEOUT_SECONDS, POLL_ENGINE, RS_STARTING,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -53,7 +53,8 @@ CONTROL_NAMES = {
 
 class Cx5Coordinator(DataUpdateCoordinator[dict[str, Any]]):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, client: Cx5Client, *, debounce_scale: float = 1.0) -> None:
-        super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN, update_interval=POLL_IDLE)
+        self.poll_idle = timedelta(minutes=entry.options.get(CONF_IDLE_POLL_MINUTES, DEFAULT_IDLE_POLL_MINUTES))
+        super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN, update_interval=self.poll_idle)
         self.client = client
         self.entry = entry
         self.debounce_scale = debounce_scale        # tests shrink the debounce
@@ -76,7 +77,7 @@ class Cx5Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise UpdateFailed(str(err)) from err
         except Cx5Error as err:
             raise UpdateFailed(str(err)) from err
-        self.update_interval = POLL_ENGINE if data.get("engine_running") else POLL_IDLE
+        self.update_interval = POLL_ENGINE if data.get("engine_running") else self.poll_idle
         return data
 
     async def async_shutdown(self) -> None:

@@ -8,8 +8,10 @@ How a call works
     2. GET /api/v1/challenge for a one-time nonce.
     3. Send the real request with X-CX5-Key / X-CX5-Nonce / X-CX5-Signature headers, where the signature is
        ECDSA P-256 / SHA-256 over "CX5-V1\\n<nonce>\\n<key id>\\n<METHOD>\\n<path>\\n<sha256(body)>".
-    Steps 2 and 3 share one connection, and the connection is kept for a few seconds so a burst of calls
-    (for example polling a job) pays for the slow TLS handshake once.
+    Steps 2 and 3 share one connection, and the connection is kept open between calls (up to
+    CONNECTION_REUSE_SECONDS idle). The device is on metered cellular data and a new TLS handshake costs
+    several KB, about three times a whole poll on an open connection, so reconnecting is only done when
+    the old connection has died.
 """
 from __future__ import annotations
 
@@ -26,7 +28,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
-CONNECTION_REUSE_SECONDS = 3.5   # the device closes idle connections after about 5 s
+# The device's server never closes an idle connection (it only evicts the least recently used one when its two
+# slots are full). The cap stays under OpenWrt's 2 h conntrack timeout for established TCP connections.
+CONNECTION_REUSE_SECONDS = 90 * 60
+REUSED_TIMEOUT = 8.0                 # a kept connection that does not answer this fast is presumed dead
 DEFAULT_TIMEOUT = 20.0
 
 
@@ -226,8 +231,11 @@ class Cx5Client:
         async with self._lock:
             for attempt in (0, 1):
                 conn, reused = await self._get_connection()
+                # A kept connection can be silently dead (tunnel or device restarted since the last call), so
+                # give it less time before retrying on a fresh one.
+                limit = min(self.timeout, REUSED_TIMEOUT) if reused else self.timeout
                 try:
-                    return await asyncio.wait_for(self._signed(conn, method, path, payload), self.timeout)
+                    return await asyncio.wait_for(self._signed(conn, method, path, payload), limit)
                 except (ConnectionError, asyncio.IncompleteReadError, ssl.SSLError, asyncio.TimeoutError, OSError) as err:
                     conn.close()
                     self._conn = None

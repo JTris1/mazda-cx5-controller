@@ -110,9 +110,11 @@ Import `config/peer_laptop/peer_laptop.conf` into the WireGuard app on the lapto
 
 ## Notes about the ESP32 side
 
-- The library (`ciniml/WireGuard-ESP32` 0.1.5) has no preshared-key option and sends a keepalive
-  every 10 s by default, which keeps the carrier/hotspot NAT mapping open. That is about
-  60 bytes every 10 s, roughly 15 MB per month on cellular.
+- The library (`ciniml/WireGuard-ESP32` 0.1.5) has no preshared-key option. It sends a keepalive
+  every `WG_KEEPALIVE_S` (25 s, `src/config.h`; the library default was 10 s), which keeps the carrier's NAT
+  mapping open. That is about 60 bytes per keepalive, roughly 6 MB per month at 25 s. The router's peer entry
+  for the ESP32 should **not** set PersistentKeepalive: the router is not behind NAT, and its keepalives would
+  be extra metered traffic.
 - Starting the tunnel makes it the ESP32's default route, so everything the ESP32 sends goes
   through the home server after that. NTP therefore has to finish first, which the firmware
   already does (the tunnel starts only after Wi-Fi is up and the clock is synced).

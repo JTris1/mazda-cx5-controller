@@ -40,6 +40,17 @@
       "reauth_successful": "The new key was saved."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Polling",
+        "description": "How often to read the controller's state while the engine is off. Every poll uses cellular data; commands sent from Home Assistant are followed up immediately either way, and polling speeds up to 15 s while the engine runs.",
+        "data": {
+          "idle_poll_minutes": "Idle poll interval (minutes)"
+        }
+      }
+    }
+  },
   "services": {
     "resync": {
       "name": "Resync tracked state",

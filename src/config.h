@@ -23,6 +23,11 @@ constexpr int MODEM_RING_PIN = 6;     // modem ring indicator (unused for now)
 constexpr int MODEM_PWRKEY_PIN = 46;  // pulse HIGH for 100 ms to switch the modem on or off
 constexpr uint32_t MODEM_BAUD = 115200;
 
+// WireGuard keepalive: holds the carrier's NAT mapping open so the router can reach the device. Every
+// keepalive is a fixed cost on metered data (the library default was 10 s). If the device becomes unreachable
+// between polls, the carrier drops idle UDP mappings sooner than this: lower it.
+constexpr uint16_t WG_KEEPALIVE_S = 25;
+
 // --- MCP23017 output channels (expander pin numbers 0-15) ------------------
 // Library pins 0-7 are bank A (GPA0-7), 8-15 are bank B (GPB0-7).
 constexpr uint8_t MCP_ADDR = 0x27;
@@ -41,7 +46,7 @@ constexpr uint8_t REAR_DEFROST_PIN = 3;           // GPA3
 constexpr uint8_t FAN_UP_PIN = 2;                // GPA2
 constexpr uint8_t FAN_DOWN_PIN = 1;              // GPA1
 
-constexpr char FIRMWARE_VERSION[] = "0.2.0";
+constexpr char FIRMWARE_VERSION[] = "0.2.1";
 
 // --- Limits -----------------------------------------------------------------
 constexpr uint32_t HOLD_MS_MAX = 500;  // fail-safe: an output is never held longer

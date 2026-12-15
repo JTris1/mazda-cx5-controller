@@ -30,7 +30,7 @@ static uint8_t wireguard_peer_index = WIREGUARDIF_INVALID_INDEX;
 
 #define TAG "[WireGuard] "
 
-bool WireGuard::begin(const IPAddress& localIP, const char* privateKey, const char* remotePeerAddress, const char* remotePeerPublicKey, uint16_t remotePeerPort) {
+bool WireGuard::begin(const IPAddress& localIP, const char* privateKey, const char* remotePeerAddress, const char* remotePeerPublicKey, uint16_t remotePeerPort, uint16_t keepAliveSeconds) {
 	struct wireguardif_init_data wg;
 	struct wireguardif_peer peer;
 	ip_addr_t ipaddr = IPADDR4_INIT(static_cast<uint32_t>(localIP));
@@ -105,6 +105,7 @@ bool WireGuard::begin(const IPAddress& localIP, const char* privateKey, const ch
     }
 	
 	peer.endport_port = remotePeerPort;
+	if (keepAliveSeconds > 0) peer.keep_alive = keepAliveSeconds;   // patched, see PATCHES.md
 
     // Initialize the platform
     wireguard_platform_init();
