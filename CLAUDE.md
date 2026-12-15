@@ -107,7 +107,11 @@ Roles: `control` and `admin`. Commands return `202 {job_id}` and the client poll
   5 min while down), 8 min restarts the cellular link, 20 min restarts the device; 15 min with no cellular restarts
   the device. Consecutive watchdog restarts wait longer (20/40/80/120 min). A restart held back for a running job or an
   OTA upload goes ahead after 30 more minutes.
-* **Hang watchdog:** loop task registered with the task watchdog, 60 s, panics and restarts.
+* **Hang watchdog:** loop task registered with the task watchdog, 60 s, panics and restarts. The idle task of core 0
+  (where lwIP runs) is watched too; core 1 is not (loop() never yields to its idle task).
+* **Network-task probe** (`link_watch.cpp`): every 30 s a no-op is queued with `tcpip_try_callback`; if none has run for
+  2 min the device logs it, flushes the flash log and calls `abort()`, which saves a core dump (coredump partition,
+  ELF format) and restarts. Decoding a dump needs the exact `firmware.elf` of the build that was running.
 * **Two logs.** An RTC-memory ring (6 KB, `RTC_NOINIT`) survives crash/watchdog/software restart but **not power loss**.
   A flash log (`flash_log.cpp`, LittleFS on the `spiffs` partition, two 96 KB files) keeps warnings/errors, network
   events, a `HB` heartbeat every 15 min and a `BOOT` line (reset reason) at each start, and survives power loss.
@@ -199,14 +203,15 @@ steps) and the press timing (hold/gap 150 ms) are **unmeasured on the car**.
 * **Written, built, not verified on the device:** admin page, tracked state persistence, OTA, link watchdog, hang
   watchdog, flash log. The last flashed build may predate some of these; after reflashing, wait for the first `HB` line
   in the Saved log to confirm the flash log works.
-* **OTA problem (open):** an upload from the admin page ended with "Failed: not receiving". An unsigned time compare in
-  the stall check was fixed and the log now says why an update was inactive, but this is unconfirmed. The browser's
-  progress bar hits 100% long before the device finishes (the modem link is about 10 KB/s). Ask for the Device log
-  lines from the first `OTA:` entry. Because the fix lives in the new firmware, **the next update that fixes it must be
-  a USB flash**.
+* **OTA works** (verified in the flash log: admin-page updates on 2026-11-07 and 2026-11-12 were written, verified,
+  booted and confirmed; about 105 s for 966 KB). The browser's progress bar hits 100% long before the device finishes.
 * **Outages:** the device was unreachable for days twice. First: a router firmware upgrade (explained, watchdog now
-  retries the tunnel). Second: 4 days, **cause unknown**; the old log was lost when the user unplugged the device. The
-  flash log exists to answer this next time.
+  retries the tunnel). Second: 4 days, **cause unknown**; the old log was lost when the user unplugged the device.
+  Third and fourth (2026-11-10 about 16:40 UTC, 2026-11-12 about 15:00 UTC), read from a raw dump of the log partition
+  (`esptool.py read-flash 0xc90000 0x360000`): no restart, heartbeats kept saying `cell=up tunnel=up bad=0s`, but the
+  free heap froze to the same value for a day and the router's last handshake stopped at the outage. Conclusion: the
+  lwIP network task stopped (WireGuard keys only expire in an lwIP timer, so `peer_up()` stayed true). The cause is
+  unknown; the network-task probe now catches it and saves a core dump.
 * Unresolved: an ESP32 reboot at engine start (likely supply dip or ground loop); the reset reason is logged, stored in
   the flash log and shown on the admin page.
 * Not started: battery-voltage lockout (12 V sense divider on GPIO 9), CAN read-only telemetry, custom carrier PCB,

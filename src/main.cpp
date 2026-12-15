@@ -48,8 +48,10 @@ void setup() {
   consoleBegin();
 
   // If loop() ever stops running (a hang), the chip restarts itself after 60 s instead of staying dead. Generous,
-  // because starting the tunnel can block the loop for about ten seconds.
-  esp_task_wdt_config_t wdt = {.timeout_ms = 60000, .idle_core_mask = 0, .trigger_panic = true};
+  // because starting the tunnel can block the loop for about ten seconds. The idle task of core 0 is watched too:
+  // the network task runs on core 0, and if something hogs that core for a minute it is caught (with a core dump).
+  // Not core 1: loop() runs there and does not yield to its idle task.
+  esp_task_wdt_config_t wdt = {.timeout_ms = 60000, .idle_core_mask = 1 << 0, .trigger_panic = true};
   if (esp_task_wdt_reconfigure(&wdt) != ESP_OK) esp_task_wdt_init(&wdt);
   enableLoopWDT();
 }

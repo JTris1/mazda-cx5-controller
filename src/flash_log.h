@@ -13,5 +13,6 @@
 // Two files of up to 96 KB each are kept (about 20 days of heartbeats), oldest dropped first.
 void flashLogBegin();                        // after logBegin() and linkWatchBegin()
 void flashLogPoll();                         // call every loop
+void flashLogFlush();                        // write queued lines now (before a deliberate crash)
 void flashLogQueue(LogTypes type, const char* line);   // called by Log(); cheap, never blocks on flash
 String flashLogRead(size_t maxBytes);        // the newest part of the saved log, oldest line first

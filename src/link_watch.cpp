@@ -1,7 +1,9 @@
 #include <esp_attr.h>
 #include <esp_system.h>
+#include <lwip/tcpip.h>
 #include "link_watch.h"
 #include "actions.h"
+#include "flash_log.h"
 #include "log.h"
 #include "net_cell.h"
 #include "net_time.h"
@@ -19,6 +21,8 @@ constexpr uint32_t CELL_DOWN_RESTART_MS = 15 * 60000;
 // keep a dead device dead).
 constexpr uint32_t OVERDUE_MS = 30 * 60000;
 constexpr uint32_t MAX_DEVICE_RESTART_MS = 120 * 60000;
+constexpr uint32_t PROBE_EVERY_MS = 30000;          // network-task probe (see networkTaskCheck)
+constexpr uint32_t PROBE_DEAD_MS = 2 * 60000;
 
 constexpr uint32_t WD_MAGIC = 0x57444731;
 RTC_NOINIT_ATTR static uint32_t wdMagic;
@@ -89,9 +93,44 @@ void linkWatchInfo(LinkWatchInfo& out) {
   out.watchdogRestarts = initDone ? (uint8_t)min<uint32_t>(wdConsecutive, 255) : 0;
 }
 
+// The network task (lwIP) runs every packet and every WireGuard timer. If it stops, nothing on the device notices:
+// the tunnel keeps a valid session key forever (only a WireGuard timer would expire it) and the cellular link still
+// looks connected, so the checks below see a healthy link while nothing gets in or out. Two outages looked exactly
+// like that. Every 30 s a no-op is queued for the network task; if none has run for 2 minutes, the device crashes on
+// purpose. The crash saves a core dump (where every task was stuck) to the coredump partition, then restarts.
+static volatile uint32_t probeRanAt = 0;           // millis() when the network task last ran a probe
+static uint32_t probeSentAt = 0;
+static bool probeArmed = false;
+
+static void probeRun(void*) {
+  probeRanAt = millis();
+}
+
+static void networkTaskCheck(uint32_t now) {
+  if (!probeArmed) {
+    if (!cellConnected()) return;                   // the network task certainly exists once a link came up
+    probeArmed = true;
+    probeRanAt = now;
+    probeSentAt = now - PROBE_EVERY_MS;
+  }
+  if (now - probeSentAt >= PROBE_EVERY_MS) {
+    probeSentAt = now;
+    tcpip_try_callback(probeRun, nullptr);          // never blocks; if the queue is full, that is the stall itself
+  }
+  int32_t silent = (int32_t)(now - probeRanAt);     // signed: the network task may have written it after `now` was read
+  if (silent >= (int32_t)PROBE_DEAD_MS) {
+    Logf(ERROR, "Link watchdog: the network task has not run for %ld s; crashing on purpose to save a core dump", (long)(silent / 1000));
+    flashLogFlush();
+    delay(50);
+    abort();
+  }
+}
+
 void linkWatchPoll() {
   if (!initDone) watchInit();
   uint32_t now = millis();
+
+  networkTaskCheck(now);
 
   // --- the cellular link itself ---
   if (cellConnected()) {

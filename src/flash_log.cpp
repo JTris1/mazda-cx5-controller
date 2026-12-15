@@ -117,6 +117,10 @@ void flashLogBegin() {
   heartbeat();
 }
 
+void flashLogFlush() {
+  if (mounted && pendingLen) flushPending();
+}
+
 void flashLogPoll() {
   if (!mounted) return;
   uint32_t now = millis();

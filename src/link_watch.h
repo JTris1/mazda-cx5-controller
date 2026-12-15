@@ -8,6 +8,7 @@
 //   tunnel down 8 min   restart the cellular link
 //   tunnel down 20 min  restart the whole device
 //   cellular down 15 min restart the whole device (a stuck modem)
+//   network task stuck 2 min  crash on purpose (saves a core dump), which restarts the device
 //
 // A restart is held back while a command is running or firmware is being written. After a watchdog restart the
 // next one waits longer (up to 2 hours), so a place with no coverage does not cause a restart loop.

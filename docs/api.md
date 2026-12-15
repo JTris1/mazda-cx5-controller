@@ -172,6 +172,10 @@ cellular link at all restarts the device). Restarts are held back while a comman
 consecutive watchdog restart waits longer (20, 40, 80, then 120 minutes). `GET /api/v1/admin/info` has a `link`
 object with the current state, and the `net` console command prints it.
 
-If the main loop ever stops running, a hardware watchdog restarts the chip after 60 seconds (reset reason "watchdog
-(the firmware hung)"), and a watchdog restart that a running command or upload was blocking goes ahead anyway after 30
+If the network task (lwIP) stops running for 2 minutes, the device crashes on purpose to save a core dump and restarts
+(log line "the network task has not run", reset reason "crash (panic)"). Without this check such a stall is invisible:
+the tunnel keeps reporting a valid session and the cellular link looks connected while nothing gets in or out.
+
+If the main loop ever stops running, or something keeps CPU core 0 busy for a minute, a hardware watchdog restarts the
+chip after 60 seconds (reset reason "watchdog (the firmware hung)"), and a watchdog restart that a running command or upload was blocking goes ahead anyway after 30
 minutes.
